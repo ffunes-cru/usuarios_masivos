@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_usuarios_masivos_lote,usuarios.masivos.lote admin,model_usuarios_masivos_lote,base.group_system,1,1,1,1
+access_usuarios_masivos_linea,usuarios.masivos.linea admin,model_usuarios_masivos_linea,base.group_system,1,1,1,1

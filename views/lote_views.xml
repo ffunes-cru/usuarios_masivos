@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="usuarios_masivos_lote_view_form" model="ir.ui.view">
+        <field name="name">usuarios.masivos.lote.form</field>
+        <field name="model">usuarios.masivos.lote</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_descargar_plantilla" type="object" string="Descargar plantilla"
+                            invisible="state == 'hecho'"/>
+                    <button name="action_analizar" type="object" string="Analizar archivo" class="btn-primary"
+                            invisible="state != 'borrador'"/>
+                    <button name="action_analizar" type="object" string="Volver a analizar"
+                            invisible="state != 'analizado'"/>
+                    <button name="action_crear_usuarios" type="object" string="Crear usuarios" class="btn-primary"
+                            invisible="state != 'analizado' or total_nuevos == 0"
+                            confirm="Se van a crear los usuarios de las filas marcadas «Se crea». ¿Continuar?"/>
+                    <button name="action_volver_a_borrador" type="object" string="Descartar análisis"
+                            invisible="state != 'analizado'"/>
+                    <button name="action_enviar_invitaciones" type="object" string="Enviar invitaciones"
+                            invisible="state != 'hecho'"
+                            confirm="Se les manda la invitación a los usuarios de este lote que todavía no la recibieron y nunca entraron. ¿Continuar?"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Por ejemplo: Vendedores de concesionarios"/></h1>
+                    </div>
+                    <group>
+                        <group string="Carga">
+                            <field name="tipo" readonly="state != 'borrador'"/>
+                            <field name="grupo_ids" widget="many2many_tags" options="{'no_create': True}"
+                                   invisible="tipo != 'interno'" readonly="state == 'hecho'"/>
+                            <field name="nombre_archivo" invisible="1"/>
+                            <field name="archivo" filename="nombre_archivo" readonly="state == 'hecho'"/>
+                            <field name="enviar_invitacion" readonly="state == 'hecho'"/>
+                        </group>
+                        <group string="Resultado" invisible="state == 'borrador'">
+                            <field name="total_nuevos" invisible="state == 'hecho'"/>
+                            <field name="total_creados" invisible="state != 'hecho'"/>
+                            <field name="total_existentes"/>
+                            <field name="total_errores"/>
+                            <field name="inv_pendientes" invisible="state != 'hecho'"/>
+                            <field name="inv_enviadas" invisible="state != 'hecho'"/>
+                            <field name="inv_fallidas" invisible="state != 'hecho'"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info" role="alert" invisible="state != 'borrador'">
+                        Elegí los grupos, descargá la plantilla, completala y cargala acá. «Analizar archivo» muestra
+                        qué se haría con cada fila sin crear nada.
+                    </div>
+                    <notebook invisible="state == 'borrador'">
+                        <page string="Filas">
+                            <field name="linea_ids" readonly="1">
+                                <list decoration-danger="estado == 'error' or invitacion == 'fallo'"
+                                      decoration-muted="estado == 'existe'"
+                                      decoration-success="estado == 'creado'">
+                                    <field name="fila"/>
+                                    <field name="nombre"/>
+                                    <field name="correo"/>
+                                    <field name="equipo" optional="show"/>
+                                    <field name="grupo_ids" widget="many2many_tags" optional="show"/>
+                                    <field name="estado" widget="badge"
+                                           decoration-danger="estado == 'error'"
+                                           decoration-success="estado in ('nuevo', 'creado')"
+                                           decoration-info="estado == 'reenvio'"/>
+                                    <field name="mensaje"/>
+                                    <field name="user_id" optional="hide"/>
+                                    <field name="invitacion" column_invisible="parent.state != 'hecho'"/>
+                                    <field name="invitacion_fecha" optional="hide"/>
+                                    <field name="invitacion_error" column_invisible="parent.state != 'hecho'" optional="show"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="usuarios_masivos_lote_view_list" model="ir.ui.view">
+        <field name="name">usuarios.masivos.lote.list</field>
+        <field name="model">usuarios.masivos.lote</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="create_date" string="Fecha"/>
+                <field name="create_uid" string="Cargado por"/>
+                <field name="state" widget="badge" decoration-success="state == 'hecho'"/>
+                <field name="total_creados"/>
+                <field name="total_existentes"/>
+                <field name="total_errores"/>
+                <field name="inv_pendientes"/>
+                <field name="inv_enviadas"/>
+                <field name="inv_fallidas"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="usuarios_masivos_lote_action" model="ir.actions.act_window">
+        <field name="name">Alta masiva de usuarios</field>
+        <field name="res_model">usuarios.masivos.lote</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Cargar usuarios desde un Excel</p>
+            <p>Cada lote crea los usuarios de un archivo y les manda la invitación.</p>
+        </field>
+    </record>
+
+    <menuitem id="usuarios_masivos_lote_menu" name="Alta masiva de usuarios" parent="base.menu_users"
+              action="usuarios_masivos_lote_action" sequence="5" groups="base.group_system"/>
+
+    <!-- Lista de usuarios › Acción: reenviar la invitación (no el cambio de contraseña) a los que nunca entraron -->
+    <record id="usuarios_masivos_reenviar_action" model="ir.actions.server">
+        <field name="name">Enviar invitación (en tandas)</field>
+        <field name="model_id" ref="base.model_res_users"/>
+        <field name="binding_model_id" ref="base.model_res_users"/>
+        <field name="binding_view_types">list</field>
+        <field name="group_ids" eval="[(4, ref('base.group_system'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = env['usuarios.masivos.lote'].action_desde_usuarios(records)</field>
+    </record>
+</odoo>

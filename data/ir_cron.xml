@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Manda las invitaciones pendientes de a tandas. Lo disparan los lotes (ir.cron._trigger); el intervalo
+         es solo la red de seguridad para lo que haya quedado pendiente. -->
+    <record id="ir_cron_enviar_invitaciones" model="ir.cron">
+        <field name="name">Alta masiva de usuarios: enviar invitaciones pendientes</field>
+        <field name="model_id" ref="model_usuarios_masivos_lote"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_enviar_invitaciones()</field>
+        <field name="user_id" ref="base.user_root"/>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+    </record>
+</odoo>
