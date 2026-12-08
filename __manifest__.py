@@ -1,7 +1,7 @@
 {
     'name': 'Alta masiva de usuarios',
     'summary': 'Crea usuarios desde un Excel, con una columna por grupo, y les manda la invitación en tandas',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'category': 'Administration',
     'license': 'LGPL-3',
     'author': 'Franco Funes',
