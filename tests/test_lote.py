@@ -166,3 +166,46 @@ class TestLote(MailCommon):
         self.assertEqual(lote.linea_ids.mapped('estado'), ['nuevo', 'error'])
         lote.action_crear_usuarios()
         self.assertIn(lote.linea_ids[0].user_id, equipo.member_ids)
+
+    def test_10_lider_del_equipo(self):
+        """Con el nivel de líder marcado, el usuario queda como líder del equipo; un equipo tiene uno solo."""
+        if 'crm.team' not in self.env:
+            self.skipTest('sales_team no está instalado')
+        grupo = self.env.ref('cotizador.group_lider_concesionario', raise_if_not_found=False)
+        if not grupo:  # sin el cotizador, un grupo de prueba con su identificador
+            grupo = self.env['res.groups'].create({'name': 'Líder de prueba'})
+            self.env['ir.model.data'].create({
+                'module': 'cotizador', 'name': 'group_lider_concesionario', 'model': 'res.groups', 'res_id': grupo.id})
+        Team = self.env['crm.team']
+        libre = Team.create({'name': 'Concesionario libre', 'user_id': False})
+        ocupado = Team.create({'name': 'Concesionario ocupado', 'user_id': self.env.user.id})
+        lote = self._lote(
+            [['Líder', 'lider@ejemplo.test', 'Concesionario libre', 'x'],
+             ['Vendedor', 'vendedor@ejemplo.test', 'Concesionario libre', ''],
+             ['Otro líder', 'otro@ejemplo.test', 'Concesionario libre', 'x'],
+             ['Líder de más', 'demas@ejemplo.test', 'Concesionario ocupado', 'x']],
+            encabezados=['Nombre', 'Correo', 'Equipo de ventas', grupo.full_name], enviar_invitacion=False)
+        lote.action_analizar()
+        self.assertEqual(lote.linea_ids.mapped('estado'), ['nuevo', 'nuevo', 'error', 'error'])
+        self.assertEqual(lote.linea_ids.mapped('lider'), [True, False, True, True])
+        self.assertIn('fila 2', lote.linea_ids[2].mensaje)
+        self.assertIn('ya tiene líder', lote.linea_ids[3].mensaje)
+        lote.action_crear_usuarios()
+        lider, vendedor = lote.linea_ids[0].user_id, lote.linea_ids[1].user_id
+        self.assertEqual(libre.user_id, lider)
+        self.assertEqual(libre.member_ids, vendedor)
+        self.assertEqual(ocupado.user_id, self.env.user)
+
+    def test_11_el_contacto_pasa_a_la_empresa_del_concesionario(self):
+        """Con el módulo concesionarios, quien entra al equipo de un concesionario cuelga de su empresa."""
+        if 'crm.team' not in self.env or 'concesionario_id' not in self.env['crm.team']._fields:
+            self.skipTest('el módulo concesionarios no está instalado')
+        empresa = self.env['res.partner'].create({'name': 'Concesionario SA', 'is_company': True, 'es_concesionario': True})
+        lote = self._lote([['Uno', 'uno@ejemplo.test', 'concesionario sa']],
+                          encabezados=['Nombre', 'Correo', 'Equipo de ventas'], enviar_invitacion=False)
+        lote.action_analizar()
+        lote.action_crear_usuarios()
+        usuario = lote.linea_ids.user_id
+        self.assertEqual(usuario.partner_id.parent_id, empresa)
+        self.assertEqual(empresa.concesionario_equipo_id.member_ids, usuario)
+

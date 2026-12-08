@@ -32,7 +32,13 @@ elegidos que nunca entraron.
 - Los usuarios internos reciben el grupo de usuario interno más los marcados; los de portal, solo el de portal.
 - El encabezado de una columna de grupo es el nombre completo del grupo, como lo trae la plantilla, o su ID
   externo (`modulo.group_x`). Una columna que no es un grupo conocido frena el análisis.
-- `Equipo de ventas` (opcional) agrega al usuario como miembro del equipo con ese nombre.
+- `Equipo de ventas` (opcional) agrega al usuario como miembro del equipo con ese nombre. Con el módulo
+  `concesionarios`, el equipo de un concesionario se llama como su empresa.
+- Con el cotizador instalado, la fila que tiene marcado el grupo *Líder de Concesionario* queda como **líder** del
+  equipo en vez de miembro. Un equipo tiene un solo líder: si ya tiene otro, o hay dos filas de líder para el
+  mismo equipo, la fila queda como error.
+- Si el equipo es de un concesionario, el contacto del usuario pasa a depender de esa empresa (salvo que ya
+  dependa de otra).
 - Máximo 2000 filas por lote.
 
 ## Tests

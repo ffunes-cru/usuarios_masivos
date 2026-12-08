@@ -59,6 +59,7 @@
                                     <field name="nombre"/>
                                     <field name="correo"/>
                                     <field name="equipo" optional="show"/>
+                                    <field name="lider" optional="show"/>
                                     <field name="grupo_ids" widget="many2many_tags" optional="show"/>
                                     <field name="estado" widget="badge"
                                            decoration-danger="estado == 'error'"

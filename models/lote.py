@@ -29,6 +29,8 @@ ALIAS_CORREO = {'correo', 'email', 'e-mail', 'mail', 'correo electrónico', 'cor
 ALIAS_EQUIPO = {'equipo de ventas', 'equipo', 'concesionario', 'sales team'}
 #: Lo que cuenta como "tiene este grupo" en una celda.
 MARCAS = {'x', 'si', 'sí', 's', '1', 'true', 'verdadero', 'yes', 'y'}
+#: Grupo que hace líder de su equipo de ventas a quien lo tiene marcado (existe si está instalado el cotizador).
+GRUPO_LIDER = 'cotizador.group_lider_concesionario'
 MAX_FILAS = 2000
 TANDA = 30
 
@@ -130,8 +132,11 @@ class UsuariosMasivosLote(models.Model):
         if self.tipo == 'interno':
             lineas.append(self.env._('Columnas de grupos: una x en los grupos que tiene ese usuario; vacío si no.'))
             if self._usa_equipos():
-                lineas.append(self.env._('Equipo de ventas (opcional): el nombre exacto del equipo. El usuario se '
-                                         'agrega como miembro.'))
+                lineas.append(self.env._('Equipo de ventas (opcional): el nombre exacto del equipo (el del '
+                                         'concesionario). El usuario se agrega como miembro.'))
+                if self.env.ref(GRUPO_LIDER, raise_if_not_found=False):
+                    lineas.append(self.env._('Con el nivel Líder de Concesionario marcado, el usuario queda como '
+                                             'líder de ese equipo, que no tiene que tener otro líder.'))
         lineas.append(self.env._('Los usuarios que ya existen se saltean: no se modifican ni se les escribe.'))
         return lineas
 
@@ -234,12 +239,15 @@ class UsuariosMasivosLote(models.Model):
         if columnas['equipo'] is not None:
             for equipo in self.env['crm.team'].search([]):
                 equipos.setdefault(equipo.name.strip().lower(), []).append(equipo.id)
+        grupo_lider = self.env.ref(GRUPO_LIDER, raise_if_not_found=False)
 
-        valores, vistos = [], {}
+        valores, vistos, lideres = [], {}, {}
         for (numero, fila), correo in zip(datos, correos):
             nombre = celda(fila, columnas['nombre'])
             equipo = celda(fila, columnas['equipo'])
             grupos = [grupo.id for indice, grupo in columnas['grupos'].items() if celda(fila, indice).lower() in MARCAS]
+            # Con el nivel de líder marcado, el usuario es el líder de su equipo y no un miembro más
+            lider = bool(equipo and grupo_lider and grupo_lider.id in grupos)
             estado, mensaje = 'nuevo', False
             if not correo:
                 estado, mensaje = 'error', self.env._('El correo falta o no es válido.')
@@ -253,17 +261,36 @@ class UsuariosMasivosLote(models.Model):
                 estado = 'error'
                 mensaje = (self.env._('Hay más de un equipo de ventas con ese nombre.') if equipos.get(equipo.lower())
                            else self.env._('No existe un equipo de ventas con ese nombre.'))
+            elif lider and (problema := self._problema_de_lider(equipos[equipo.lower()][0], lideres, numero)):
+                estado, mensaje = 'error', problema
             if correo:
                 vistos.setdefault(correo, numero)
             valores.append({
                 'lote_id': self.id, 'fila': numero, 'nombre': nombre,
-                'correo': correo or celda(fila, columnas['correo']), 'equipo': equipo,
+                'correo': correo or celda(fila, columnas['correo']), 'equipo': equipo, 'lider': lider,
                 'grupo_ids': [Command.set(grupos)], 'estado': estado, 'mensaje': mensaje,
             })
         self.linea_ids.unlink()
         self.env['usuarios.masivos.linea'].create(valores)
         self.state = 'analizado'
         return True
+
+    def _problema_de_lider(self, equipo_id, lideres, fila):
+        """Por qué la fila no puede ser líder de su equipo: un equipo tiene un solo líder.
+
+        @param equipo_id Id del equipo de ventas de la fila.
+        @param lideres dict {id de equipo: fila que ya lo lidera en este archivo}; se anota esta fila si es válida.
+        @param fila Número de la fila.
+        @return Texto del problema, o False si puede ser el líder.
+        """
+        actual = self.env['crm.team'].browse(equipo_id).user_id
+        if actual:
+            return self.env._('El equipo ya tiene líder (%s): quitarle el nivel de líder a esta fila o cambiar el '
+                              'líder del equipo antes.', actual.name)
+        if equipo_id in lideres:
+            return self.env._('El equipo ya tiene un líder en la fila %s.', lideres[equipo_id])
+        lideres[equipo_id] = fila
+        return False
 
     def _correos_con_usuario(self, correos):
         """De una lista de correos normalizados, los que ya son de un usuario (activo o archivado)."""
@@ -359,6 +386,8 @@ class UsuariosMasivosLinea(models.Model):
     nombre = fields.Char(string='Nombre')
     correo = fields.Char(string='Correo')
     equipo = fields.Char(string='Equipo de ventas')
+    lider = fields.Boolean(string='Líder del equipo',
+                           help='La fila tiene marcado el nivel de líder: el usuario queda como líder de su equipo.')
     grupo_ids = fields.Many2many('res.groups', string='Grupos')
     estado = fields.Selection([
         ('nuevo', 'Se crea'), ('existe', 'Ya existe'), ('error', 'Error'), ('creado', 'Creado'),
@@ -408,7 +437,7 @@ class UsuariosMasivosLinea(models.Model):
                     equipo = self.env['crm.team'].search([('name', '=ilike', self.equipo)])
                     if len(equipo) != 1:
                         raise UserError(self.env._('No se encontró un único equipo de ventas «%s».', self.equipo))
-                    self.env['crm.team.member'].create({'crm_team_id': equipo.id, 'user_id': usuario.id})
+                    self._sumar_al_equipo(usuario, equipo)
         except Exception as error:  # noqa: BLE001 - cualquier fallo de una fila no frena las demás
             _logger.warning("Alta masiva: no se pudo crear el usuario de la fila %s del lote %s: %s",
                             self.fila, lote.id, error)
@@ -418,6 +447,28 @@ class UsuariosMasivosLinea(models.Model):
             'estado': 'creado', 'mensaje': False, 'user_id': usuario.id,
             'invitacion': 'pendiente' if lote.enviar_invitacion else 'no',
         })
+
+    def _sumar_al_equipo(self, usuario, equipo):
+        """Pone al usuario en su equipo de ventas: de líder si la fila tiene ese nivel, de miembro si no.
+
+        Si el equipo es de un concesionario (módulo `concesionarios`), el contacto del usuario pasa a depender de
+        esa empresa, salvo que ya dependa de otra: así la cotización sale con el nombre y el logo del concesionario.
+
+        @param usuario res.users recién creado.
+        @param equipo crm.team de la fila.
+        @throws UserError Si la fila es de líder y el equipo ya tiene otro.
+        """
+        if self.lider:
+            if equipo.user_id:
+                raise UserError(self.env._('El equipo «%(equipo)s» ya tiene líder: %(lider)s.',
+                                           equipo=equipo.name, lider=equipo.user_id.name))
+            equipo.user_id = usuario
+        else:
+            self.env['crm.team.member'].create({'crm_team_id': equipo.id, 'user_id': usuario.id})
+        empresa = equipo.concesionario_id if 'concesionario_id' in equipo._fields else False
+        contacto = usuario.partner_id
+        if empresa and not contacto.parent_id and contacto != empresa:
+            contacto.parent_id = empresa
 
     def _enviar_invitacion(self):
         """Manda la invitación estándar de Odoo al usuario de la fila y anota el resultado."""
